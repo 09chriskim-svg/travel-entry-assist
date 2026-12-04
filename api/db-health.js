@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 // Server-only, read-only connectivity check.
-// Never return database records or configuration values to the caller.
+// Never return database records, secrets, or raw provider errors.
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -10,36 +10,45 @@ export default async function handler(req, res) {
 
   res.setHeader("Cache-Control", "no-store");
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+  const missing = [];
+  if (!process.env.SUPABASE_URL) missing.push("SUPABASE_URL");
+  if (!process.env.SUPABASE_SECRET_KEY) missing.push("SUPABASE_SECRET_KEY");
 
-  if (!supabaseUrl || !supabaseSecretKey) {
+  if (missing.length) {
     return res.status(503).json({
       ok: false,
-      database: "not_configured"
+      database: "not_configured",
+      diagnostic: "missing_environment_variables",
+      missing
     });
   }
 
   try {
-    const supabase = createClient(supabaseUrl, supabaseSecretKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-        detectSessionInUrl: false
+    const supabase = createClient(
+      process.env.SUPABASE_URL,
+      process.env.SUPABASE_SECRET_KEY,
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          detectSessionInUrl: false
+        }
       }
-    });
+    );
 
-    // HEAD + limit(1): verify access without retrieving customer data.
+    // HEAD + limit(1): verify table access without retrieving customer data.
     const { error } = await supabase
       .from("applications")
       .select("id", { head: true })
       .limit(1);
 
     if (error) {
-      // Do not expose provider error details or database metadata.
+      // Error code is useful for diagnosis and does not expose secrets or records.
       return res.status(503).json({
         ok: false,
-        database: "unavailable"
+        database: "unavailable",
+        diagnostic: "table_access_failed",
+        provider_code: error.code || "unknown"
       });
     }
 
@@ -51,7 +60,8 @@ export default async function handler(req, res) {
   } catch {
     return res.status(503).json({
       ok: false,
-      database: "unavailable"
+      database: "unavailable",
+      diagnostic: "connection_initialization_failed"
     });
   }
 }
