@@ -5,7 +5,9 @@ This branch is a development-only work area. The production website on `main` re
 ## Current scaffold
 
 - `api/health.js` is a minimal Vercel serverless health endpoint.
+- `api/db-health.js` performs a server-side, read-only connectivity check against the development `applications` table.
 - The endpoint accepts GET only and returns no configuration, credentials, or customer data.
+- The database connectivity endpoint performs only a read-only query and does not return database records.
 - No payment webhook, database write, email delivery, traveler form, or admin endpoint is implemented yet.
 - No passport or date-of-birth data should be entered during development.
 
