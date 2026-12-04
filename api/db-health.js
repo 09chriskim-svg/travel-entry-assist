@@ -1,7 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Server-only, read-only connectivity check.
-// Never return database records, secrets, or raw provider errors.
+function safeDiagnosticMessage(value) {
+  return String(value || "No provider message")
+    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, "[redacted-key]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .slice(0, 180);
+}
+
 export default async function handler(req, res) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -36,19 +42,18 @@ export default async function handler(req, res) {
       }
     );
 
-    // HEAD + limit(1): verify table access without retrieving customer data.
     const { error } = await supabase
       .from("applications")
       .select("id", { head: true })
       .limit(1);
 
     if (error) {
-      // Error code is useful for diagnosis and does not expose secrets or records.
       return res.status(503).json({
         ok: false,
         database: "unavailable",
         diagnostic: "table_access_failed",
-        provider_code: error.code || "unknown"
+        provider_code: error.code || "not_provided",
+        provider_message: safeDiagnosticMessage(error.message)
       });
     }
 
@@ -57,11 +62,13 @@ export default async function handler(req, res) {
       database: "connected",
       check: "read-only"
     });
-  } catch {
+  } catch (error) {
     return res.status(503).json({
       ok: false,
       database: "unavailable",
-      diagnostic: "connection_initialization_failed"
+      diagnostic: "connection_initialization_failed",
+      error_type: error?.name || "Error",
+      error_message: safeDiagnosticMessage(error?.message)
     });
   }
 }
